@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CODI: Improving Self-Supervised Vision Transformers with Cross Distillation</title>
+<meta name="description" content="CODI mixes a small amount of the teacher class-token distribution into every masked-patch target, improving dense and image-level features of self-supervised ViTs. NeurIPS 2026.">
+<meta property="og:title" content="CODI: Improving Self-Supervised Vision Transformers with Cross Distillation">
+<meta property="og:description" content="[CLS] only teaches the patches it looks at. CODI mixes 10% of the teacher [CLS] distribution into every masked-patch target. NeurIPS 2026.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://eldercatsam.github.io/CODI/">
+<meta property="og:image" content="https://eldercatsam.github.io/CODI/static/img/social_card.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23262262'/%3E%3Crect x='6' y='6' width='9' height='9' rx='2' fill='%23fff' opacity='.35'/%3E%3Crect x='17' y='6' width='9' height='9' rx='2' fill='%23E0452F'/%3E%3Crect x='6' y='17' width='9' height='9' rx='2' fill='%23fff' opacity='.35'/%3E%3Crect x='17' y='17' width='9' height='9' rx='2' fill='%23fff' opacity='.35'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="patches" aria-hidden="true"></div>
+  <div class="wrap hero-inner">
+    <p class="venue">NeurIPS 2026</p>
+    <h1><span class="mark">CODI</span><span class="sub">Improving Self-Supervised Vision Transformers with Cross Distillation</span></h1>
+    <p class="authors">
+      <span>Siran Dai<sup>1,2</sup></span>
+      <span>Qianqian Xu<sup>3,4,*</sup></span>
+      <span>Peisong Wen<sup>5</sup></span>
+      <span>Yang Liu<sup>5</sup></span>
+      <span>Xiaochun Cao<sup>6</sup></span>
+      <span>Qingming Huang<sup>5,3,*</sup></span>
+    </p>
+    <p class="affil">
+      <sup>1</sup> Institute of Information Engineering, Chinese Academy of Sciences ·
+      <sup>2</sup> School of Cyber Security, University of Chinese Academy of Sciences ·
+      <sup>3</sup> State Key Laboratory of AI Safety, Institute of Computing Technology, CAS ·
+      <sup>4</sup> Beijing Academy of Artificial Intelligence ·
+      <sup>5</sup> School of Computer Science and Technology, University of Chinese Academy of Sciences ·
+      <sup>6</sup> School of Cyber Science and Technology, Shenzhen Campus, Sun Yat-sen University
+      <br><span class="corr">* Corresponding authors</span>
+    </p>
+    <nav class="buttons" aria-label="Resources">
+      <a class="btn primary" href="static/CODI_paper.pdf">Paper (PDF)</a>
+      <!-- When the arXiv version is up, add: <a class="btn" href="https://arxiv.org/abs/XXXX.XXXXX">arXiv</a> -->
+      <a class="btn" href="https://github.com/EldercatSAM/CODI">Code</a>
+      <a class="btn" href="static/CODI_poster.pdf">Poster</a>
+      <a class="btn" href="#bibtex">BibTeX</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="tldr">
+  <div class="wrap">
+    <p><strong>[CLS] only teaches the patches it looks at.</strong>
+    Image-level self-distillation sends semantic gradient to each patch in proportion to its [CLS] attention,
+    so low-attention patches get weak guidance and dense prediction suffers.
+    <span class="accent">CODI mixes 10% of the teacher [CLS] distribution into every masked-patch target</span>:
+    one changed line, no new modules, better dense <em>and</em> image-level features.</p>
+  </div>
+</section>
+
+<section class="wrap" id="problem">
+  <h2><span class="num">1</span>Stronger [CLS] does not mean stronger patches</h2>
+  <p class="lead">A general-purpose self-supervised ViT needs global semantics in the class token <em>and</em> in every
+  patch token. Yet during DINOv2-style pretraining, dense transfer performance degrades in the later stage while the
+  image-level objective keeps being optimized.</p>
+  <div class="grid g-1-2">
+    <figure class="card">
+      <img src="static/img/motivation_curve.png" alt="VOC mIoU and [CLS]-to-patch attention mass over pretraining epochs: both fall late in training." loading="lazy">
+      <figcaption>VOC mIoU and [CLS]-to-patch attention mass follow similar trends during pretraining.</figcaption>
+    </figure>
+    <figure class="card">
+      <img src="static/img/motivation_examples.jpg" alt="Input, attention, prediction and label at epoch 500 and epoch 800 for two images." loading="lazy">
+      <figcaption>From epoch 500 to 800 the [CLS] attention narrows onto a few <strong>representative patches</strong>,
+      and new segmentation errors appear on the non-representative regions.</figcaption>
+    </figure>
+  </div>
+
+  <h3>Errors live on low-attention patches</h3>
+  <p>We bin patches by normalized [CLS]-to-patch attention (frozen DINOv2, linear segmentation on Pascal VOC).
+  The error rate rises monotonically as attention falls: dense tasks need <em>every</em> patch to carry semantics,
+  not only the representative ones.</p>
+  <div class="grid g-4">
+    <figure class="card tight"><img src="static/img/error_bird.png" alt="Error probability vs. attention rank, bird class." loading="lazy"><figcaption>Bird</figcaption></figure>
+    <figure class="card tight"><img src="static/img/error_bus.png" alt="Error probability vs. attention rank, bus class." loading="lazy"><figcaption>Bus</figcaption></figure>
+    <figure class="card tight"><img src="static/img/error_dog.png" alt="Error probability vs. attention rank, dog class." loading="lazy"><figcaption>Dog</figcaption></figure>
+    <figure class="card tight"><img src="static/img/error_train.png" alt="Error probability vs. attention rank, train class." loading="lazy"><figcaption>Train</figcaption></figure>
+  </div>
+</section>
+
+<section class="wrap" id="why">
+  <h2><span class="num">2</span>Why? [CLS] attention gates the semantic gradient</h2>
+  <div class="grid g-3-2 center">
+    <div>
+      <p>The image-level loss reaches patch tokens through the final [CLS] attention readout:</p>
+      <div class="eq"><img src="static/img/eq_readout.svg" style="--h:3.3em" alt="pi_i = softmax(s_i), z = sum_j pi_j v_j, g = gradient of L_cls with respect to z"></div>
+      <div class="theorem coral">
+        <p class="thm-title"><strong>Theorem 1.</strong> Gradients reaching patch <em>i</em> along the value and score paths</p>
+        <div class="eq"><img src="static/img/eq_thm1.svg" style="--h:3.6em" alt="grad_{v_i} L_cls = pi_i g, and minus dL_cls/ds_i = pi_i u_i"></div>
+      </div>
+      <p>Both terms carry the factor <strong class="accent">π<sub>i</sub></strong>: a patch receives the global semantic
+      signal only as much as [CLS] attends to it. That is fine for classification, where sparse evidence suffices,
+      but it leaves low-attention patches weakly supervised.</p>
+    </div>
+    <figure class="card">
+      <img src="static/img/attn_vs_grad.png" alt="Scatter plot of patch gradient norm against CLS attention mass, Spearman rho 0.925." loading="lazy">
+      <figcaption>The relation holds in a real DINOv2 with multi-head attention, registers and a projection head:
+      Spearman ρ = 0.925.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="wrap" id="method">
+  <h2><span class="num">3</span>CODI: mix [CLS] into every masked-patch target</h2>
+  <p class="lead">The teacher already holds the global semantics; the standard objective just delivers them unevenly.
+  CODI changes only the <em>target</em> of the masked-patch loss:</p>
+  <div class="eq hero-eq"><img src="static/img/eq_target.svg" style="--h:2.6em" alt="mixed target = (1 - alpha) times teacher patch distribution + alpha times teacher class-token distribution"></div>
+  <p class="eq-note"><strong>α = 0.1</strong> by default. α = 0 recovers iBOT / DINOv2.</p>
+  <figure class="card">
+    <img src="static/img/overview.png" alt="Overview of CODI: student and teacher networks, with the masked-patch target built by mixing the teacher patch distribution with the teacher class-token distribution." loading="lazy">
+    <figcaption>In the self-distillation framework, CODI builds the masked-patch target by mixing the teacher patch-token
+    distribution with a small teacher class-token component.</figcaption>
+  </figure>
+  <div class="grid g-2">
+    <div class="theorem purple">
+      <p class="thm-title"><strong>Theorem 2.</strong> Logit-gradient flow of a masked patch</p>
+      <div class="eq"><img src="static/img/eq_thm2.svg" style="--h:4.4em" alt="xi-dot = (q_i^t - p_i^s) + alpha (q_cls^t - q_i^t)"></div>
+      <p>Every masked patch is pulled toward the global teacher distribution, and this correction is
+      <strong class="accent">not gated by its attention π<sub>i</sub></strong>.</p>
+    </div>
+    <div>
+<pre class="code"><code><span class="c"># teacher targets: shared head, own centers</span>
+q_cls   = softmax((h_t(z_cls)   - c_cls) / τ_t)
+q_patch = softmax((h_t(z_patch) - c_p)   / τ_t)
+
+<span class="c hot"># CODI: the only change</span>
+<span class="hl">q_patch = (1 - α) * q_patch + α * q_cls[:, None]</span>
+
+loss_patch = CE(q_patch[mask], p_student[mask])</code></pre>
+      <p class="small muted">Pseudo-code. See the <a href="https://github.com/EldercatSAM/CODI">repository</a> for the implementation.</p>
+    </div>
+  </div>
+  <ul class="chips">
+    <li><strong>No architecture change.</strong> Same student, teacher and heads as DINOv2.</li>
+    <li><strong>Free target.</strong> Reuses the teacher [CLS] distribution of the DINO loss.</li>
+    <li><strong>Works as fine-tuning too.</strong> +3.1 VOC mIoU after 100K iterations on a DINOv2 checkpoint.</li>
+  </ul>
+</section>
+
+<section class="wrap" id="results">
+  <h2><span class="num">4</span>Better dense and image-level features</h2>
+  <div class="stats">
+    <div class="stat"><span class="big">+4.8</span><span class="lab">VOC mIoU, ViT-S/14</span><span class="sub">68.3 → 73.1</span></div>
+    <div class="stat"><span class="big">80.1</span><span class="lab">VOC mIoU, ViT-L/14</span><span class="sub">ImageNet-1K only</span></div>
+    <div class="stat"><span class="big">+1.0</span><span class="lab">linear top-1, ViT-L/14</span><span class="sub">81.6 → 82.6</span></div>
+    <div class="stat"><span class="big">24/27</span><span class="lab">depth metrics</span><span class="sub">matched or improved</span></div>
+  </div>
+
+  <div class="table-wrap">
+  <table>
+    <caption>CODI vs. DINOv2 reproduced in the same setting (†). ImageNet-1K pretraining only, ViT/14 with registers
+    (S: 800, B: 400, L: 200 epochs), linear probes on frozen features.</caption>
+    <thead>
+      <tr><th rowspan="2" class="l">Backbone</th><th rowspan="2" class="l">Method</th><th colspan="3">Segmentation mIoU</th><th colspan="3">Depth δ<sub>1</sub></th><th colspan="2">ImageNet top-1</th></tr>
+      <tr><th>COCO</th><th>ADE20K</th><th>VOC</th><th>NYUv2</th><th>KITTI</th><th>SUN RGB-D</th><th><i>k</i>-NN</th><th>Linear</th></tr>
+    </thead>
+    <tbody>
+      <tr><td rowspan="2" class="l b">ViT-S/14</td><td class="l">DINOv2†</td><td>48.1</td><td>29.6</td><td>68.3</td><td>72.7</td><td>86.6</td><td>63.2</td><td>76.9</td><td>77.9</td></tr>
+      <tr class="ours"><td class="l">CODI</td><td>50.3</td><td>30.8</td><td>73.1</td><td>74.1</td><td>86.5</td><td>64.5</td><td>77.1</td><td>78.3</td></tr>
+      <tr><td rowspan="2" class="l b">ViT-B/14</td><td class="l">DINOv2†</td><td>53.0</td><td>35.5</td><td>74.9</td><td>78.1</td><td>88.0</td><td>68.0</td><td>78.9</td><td>81.0</td></tr>
+      <tr class="ours"><td class="l">CODI</td><td>55.1</td><td>36.3</td><td>77.2</td><td>78.3</td><td>88.3</td><td>67.8</td><td>79.2</td><td>81.2</td></tr>
+      <tr><td rowspan="2" class="l b">ViT-L/14</td><td class="l">DINOv2†</td><td>56.1</td><td>39.1</td><td>78.0</td><td>81.4</td><td>90.4</td><td>71.5</td><td>80.4</td><td>81.6</td></tr>
+      <tr class="ours"><td class="l">CODI</td><td>58.1</td><td>40.6</td><td>80.1</td><td>82.0</td><td>90.6</td><td>71.7</td><td>81.2</td><td>82.6</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="grid g-2-3 center">
+    <figure class="card">
+      <img src="static/img/scaling.png" alt="VOC linear segmentation mIoU against number of parameters for iBOT, Mugs, DINOv2, CAE and CODI." loading="lazy">
+      <figcaption>The gain holds as the backbone scales from ViT-S to ViT-L.</figcaption>
+    </figure>
+    <div class="table-wrap">
+    <table class="compact">
+      <caption>More benchmarks. Baseline is DINOv2 in the same setting unless noted.</caption>
+      <thead><tr><th class="l">Benchmark</th><th class="l">Metric</th><th>Baseline</th><th>CODI</th><th>Δ</th></tr></thead>
+      <tbody>
+        <tr><td class="l b">Video segmentation, DAVIS</td><td class="l">J&amp;F, ViT-L (vs. original DINOv2)</td><td>64.2</td><td class="b">66.0</td><td class="d">+1.8</td></tr>
+        <tr><td class="l b">Detection, COCO</td><td class="l">box AP, ViT-S</td><td>49.9</td><td class="b">50.4</td><td class="d">+0.5</td></tr>
+        <tr><td class="l b">Instance segmentation, COCO</td><td class="l">mask AP, ViT-S</td><td>43.0</td><td class="b">43.6</td><td class="d">+0.6</td></tr>
+        <tr><td class="l b">Unsupervised segmentation</td><td class="l">COCO-Stuff-27, STEGO mIoU</td><td>24.0</td><td class="b">25.6</td><td class="d">+1.6</td></tr>
+        <tr><td class="l b">Fine-tuning, ImageNet-1K</td><td class="l">top-1, ViT-B (vs. iBOT)</td><td>84.0</td><td class="b">84.3</td><td class="d">+0.3</td></tr>
+        <tr><td class="l b">Tiny model, ViT-T/14</td><td class="l">VOC mIoU</td><td>51.6</td><td class="b">54.8</td><td class="d">+3.2</td></tr>
+        <tr><td class="l b">COCO pretraining</td><td class="l">VOC mIoU, ViT-S</td><td>49.2</td><td class="b">51.3</td><td class="d">+2.1</td></tr>
+        <tr><td class="l b">ImageNet-22K pretraining</td><td class="l">VOC mIoU, ViT-S</td><td>66.1</td><td class="b">68.2</td><td class="d">+2.1</td></tr>
+        <tr><td class="l b">vs. Gram anchoring (DINOv3)</td><td class="l">VOC mIoU, ViT-S</td><td>70.2</td><td class="b">73.1</td><td class="d">+2.9</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="qualitative">
+  <h2><span class="num">5</span>Qualitative results</h2>
+  <figure class="card">
+    <img src="static/img/seg_grid.jpg" alt="Semantic segmentation predictions for iBOT, DINOv2 and CODI on sixteen images." loading="lazy">
+    <figcaption><strong>Linear semantic segmentation, frozen backbone.</strong> Rows: input, iBOT, DINOv2, CODI.
+    CODI produces more complete and less fragmented object regions.</figcaption>
+  </figure>
+  <figure class="card">
+    <img src="static/img/depth_grid.jpg" alt="Depth predictions for iBOT, DINOv2 and CODI on six indoor scenes." loading="lazy">
+    <figcaption><strong>Linear depth probe, frozen backbone.</strong> CODI keeps scene layouts and depth discontinuities coherent.</figcaption>
+  </figure>
+  <figure class="card">
+    <img src="static/img/correspondence.jpg" alt="Sparse correspondences between sixteen image pairs using CODI features." loading="lazy">
+    <figcaption><strong>Sparse correspondence with CODI features.</strong> Matches stay semantically aligned across
+    instances, viewpoints, scales and backgrounds.</figcaption>
+  </figure>
+</section>
+
+<section class="wrap" id="analysis">
+  <h2><span class="num">6</span>Where does the gain come from?</h2>
+  <div class="grid g-2 center">
+    <figure class="card">
+      <img src="static/img/gain_by_rank.png" alt="Segmentation gain of CODI over DINOv2 by [CLS] attention rank; the gain is largest for the lowest-attention patches." loading="lazy">
+      <figcaption>The segmentation gain over DINOv2 is largest on the lowest-attention, non-representative patches.</figcaption>
+    </figure>
+    <div>
+      <div class="table-wrap">
+      <table class="compact">
+        <caption>What to mix into the patch target? ViT-S/14, 800 epochs.</caption>
+        <thead><tr><th class="l">Mixed-in target</th><th>α</th><th>COCO</th><th>VOC</th><th>ADE20K</th><th><i>k</i>-NN</th></tr></thead>
+        <tbody>
+          <tr><td class="l">None (DINOv2)</td><td>0.0</td><td>48.1</td><td>68.3</td><td>29.6</td><td>76.9</td></tr>
+          <tr><td class="l">Uniform</td><td>0.1</td><td>45.8</td><td>62.5</td><td>27.3</td><td>75.8</td></tr>
+          <tr><td class="l">Averaged patch</td><td>0.1</td><td>48.9</td><td>69.8</td><td>29.9</td><td>76.6</td></tr>
+          <tr class="ours"><td class="l">Teacher [CLS]</td><td>0.1</td><td>50.3</td><td>73.1</td><td>30.8</td><td>77.1</td></tr>
+          <tr><td class="l">Teacher [CLS]</td><td>0.2</td><td>49.2</td><td>71.5</td><td>29.7</td><td>77.2</td></tr>
+          <tr><td class="l">Teacher [CLS]</td><td>0.5</td><td>42.7</td><td>60.5</td><td>25.6</td><td>76.1</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <div class="table-wrap">
+      <table class="compact">
+        <caption>Semantics or regularization? 100 epochs on ImageNet-1K.</caption>
+        <thead><tr><th class="l">Method</th><th><i>k</i>-NN</th><th>VOC</th></tr></thead>
+        <tbody>
+          <tr><td class="l">DINOv2</td><td>71.1</td><td>61.4</td></tr>
+          <tr><td class="l">Random-image [CLS]</td><td>70.6</td><td>62.1</td></tr>
+          <tr><td class="l">Entropy-matched patch target</td><td>70.8</td><td>62.9</td></tr>
+          <tr class="ours"><td class="l">CODI (same-image [CLS])</td><td>71.3</td><td>65.2</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="small">Regularization contributes, but semantically aligned [CLS]-to-patch guidance is the main source
+      of the improvement.</p>
+    </div>
+  </div>
+
+  <h3>Less reliance on a few patches</h3>
+  <p>ImageNet <i>k</i>-NN accuracy under three patch-level stress tests. CODI stays ahead of DINOv2 when the
+  highest-attention patches are removed, when random patches are removed, and when the patch order is shuffled.</p>
+  <div class="grid g-3">
+    <figure class="card tight"><img src="static/img/robust_attention.png" alt="k-NN accuracy when the highest-attention patches are masked." loading="lazy"><figcaption>Attention-based occlusion</figcaption></figure>
+    <figure class="card tight"><img src="static/img/robust_random.png" alt="k-NN accuracy when random patches are masked." loading="lazy"><figcaption>Random occlusion</figcaption></figure>
+    <figure class="card tight"><img src="static/img/robust_shuffle.png" alt="k-NN accuracy when patches are shuffled with different grid sizes." loading="lazy"><figcaption>Patch shuffling</figcaption></figure>
+  </div>
+</section>
+
+<section class="wrap" id="poster">
+  <h2><span class="num">7</span>Poster</h2>
+  <a href="static/CODI_poster.pdf" class="card poster-link">
+    <img src="static/img/poster.jpg" alt="The CODI NeurIPS 2026 poster." loading="lazy">
+  </a>
+</section>
+
+<section class="wrap" id="bibtex">
+  <h2><span class="num">8</span>BibTeX</h2>
+  <div class="bib">
+    <button type="button" id="copy" aria-label="Copy BibTeX">Copy</button>
+<pre id="bib">@inproceedings{dai2026codi,
+  title     = {CODI: Improving Self-Supervised Vision Transformers with Cross Distillation},
+  author    = {Dai, Siran and Xu, Qianqian and Wen, Peisong and Liu, Yang and Cao, Xiaochun and Huang, Qingming},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2026}
+}</pre>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Contact: <a href="mailto:daisiran@iie.ac.cn">daisiran@iie.ac.cn</a> ·
+    <a href="mailto:xuqianqian@ict.ac.cn">xuqianqian@ict.ac.cn</a> ·
+    <a href="mailto:qmhuang@ucas.ac.cn">qmhuang@ucas.ac.cn</a></p>
+    <p class="muted">Code: <a href="https://github.com/EldercatSAM/CODI">github.com/EldercatSAM/CODI</a></p>
+  </div>
+</footer>
+
+<script>
+// decorative patch grid in the hero: a few "representative" patches light up
+(function () {
+  var host = document.querySelector('.patches'), n = 14 * 6, hot = [9, 23, 38, 47, 66, 75];
+  for (var i = 0; i < n; i++) {
+    var d = document.createElement('i');
+    if (hot.indexOf(i) >= 0) d.className = 'hot';
+    host.appendChild(d);
+  }
+  var btn = document.getElementById('copy');
+  btn.addEventListener('click', function () {
+    navigator.clipboard.writeText(document.getElementById('bib').textContent).then(function () {
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
+    });
+  });
+})();
+</script>
+</body>
+</html>
