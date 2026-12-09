@@ -1,0 +1,17 @@
+# CODI ViT-L/14 (4 registers), ImageNet-1k, 8 GPUs x 32 images.
+# The schedules are defined for 250 epochs; the released model is the teacher after 200 epochs
+# (eval/training_999999/teacher_checkpoint.pth).
+dino:
+  patch_mix_ratio: 0.0
+  patch_mix_ratio_final: 0.2
+  patch_mix_ratio_warmup_epochs: 50
+train:
+  batch_size_per_gpu: 32
+  OFFICIAL_EPOCH_LENGTH: 5000
+student:
+  arch: vit_large
+  block_chunks: 4
+optim:
+  epochs: 250
+evaluation:
+  eval_period_iterations: 125000

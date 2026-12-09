@@ -1,0 +1,9 @@
+# tested with Python 3.9 and CUDA 11.8
+--extra-index-url https://download.pytorch.org/whl/cu118
+torch==2.2.1
+torchvision==0.17.1
+xformers==0.0.25
+omegaconf==2.3.0
+fvcore==0.1.5.post20221221
+iopath==0.1.10
+numpy==1.26.4

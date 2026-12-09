@@ -1,0 +1,104 @@
+MODEL:
+  WEIGHTS: ''
+compute_precision:
+  grad_scaler: true
+  teacher:
+    backbone:
+      sharding_strategy: SHARD_GRAD_OP
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp32
+    dino_head:
+      sharding_strategy: SHARD_GRAD_OP
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp32
+  student:
+    backbone:
+      sharding_strategy: SHARD_GRAD_OP
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp32
+    dino_head:
+      sharding_strategy: SHARD_GRAD_OP
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp32
+        buffer_dtype: fp32
+dino:
+  loss_weight: 1.0
+  local_crops_loss_weight: 1.0  # weight of the local-crop DINO loss, cosine-annealed ...
+  local_crops_loss_weight_final: 0.5  # ... to this value
+  head_n_prototypes: 65536
+  head_bottleneck_dim: 256
+  head_nlayers: 3
+  head_hidden_dim: 2048
+  koleo_loss_weight: 0.1
+  # CODI patch->CLS mixing: patch features are pooled with the teacher's inverse CLS attention,
+  # projected by the CLS head and mixed into the CLS targets.
+  patch_mix_ratio: 0.0  # ratio right after the warm-up ...
+  patch_mix_ratio_final: 0.0  # ... cosine-annealed to this value (0 disables patch->CLS mixing)
+  patch_mix_ratio_warmup_epochs: 50  # ratio is held at 0 for these epochs
+ibot:
+  loss_weight: 1.0
+  mask_sample_probability: 0.5
+  mask_ratio_min_max:
+  - 0.1
+  - 0.5
+  cls_mix_ratio: 0.1  # CODI CLS->patch mixing: share of the teacher CLS target mixed into each masked-patch target
+train:
+  batch_size_per_gpu: 128
+  dataset_path: ImageNet:split=TRAIN
+  output_dir: .
+  num_workers: 20
+  OFFICIAL_EPOCH_LENGTH: 1250
+student:
+  arch: vit_small
+  patch_size: 14
+  drop_path_rate: 0.1
+  layerscale: 1.0e-05
+  drop_path_uniform: true
+  ffn_layer: "mlp"
+  block_chunks: 0
+  qkv_bias: true
+  proj_bias: true
+  ffn_bias: true
+  num_register_tokens: 4
+  interpolate_antialias: true
+  interpolate_offset: 0.0
+teacher:
+  momentum_teacher: 0.992
+  final_momentum_teacher: 1
+  warmup_teacher_temp: 0.04
+  teacher_temp: 0.07
+  warmup_teacher_temp_epochs: 30
+optim:
+  epochs: 800
+  weight_decay: 0.04
+  weight_decay_end: 0.4
+  base_lr: 0.002  # learning rate for a batch size of 1024
+  lr: 0.  # will be set after applying scaling rule
+  warmup_epochs: 10
+  min_lr: 1.0e-06
+  clip_grad: 3.0
+  freeze_last_layer_epochs: 1
+  scaling_rule: sqrt_wrt_1024
+  patch_embed_lr_mult: 0.2
+  layerwise_decay: 0.9
+  adamw_beta1: 0.9
+  adamw_beta2: 0.999
+crops:
+  global_crops_scale:
+  - 0.32
+  - 1.0
+  local_crops_number: 8
+  local_crops_scale:
+  - 0.05
+  - 0.32
+  global_crops_size: 224
+  local_crops_size: 98
+evaluation:
+  eval_period_iterations: 50000  # export the teacher weights every N iterations

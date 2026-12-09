@@ -1,0 +1,12 @@
+# CODI ViT-S/14 (4 registers), ImageNet-1k, 800 epochs, 8 GPUs x 128 images
+dino:
+  patch_mix_ratio_final: 0.0  # ViT-S uses CLS->patch mixing only
+train:
+  batch_size_per_gpu: 128
+  OFFICIAL_EPOCH_LENGTH: 1250
+student:
+  arch: vit_small
+optim:
+  epochs: 800
+evaluation:
+  eval_period_iterations: 50000

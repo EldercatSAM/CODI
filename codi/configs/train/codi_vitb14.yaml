@@ -1,0 +1,14 @@
+# CODI ViT-B/14 (4 registers), ImageNet-1k, 400 epochs, 8 GPUs x 32 images
+dino:
+  patch_mix_ratio: 0.0
+  patch_mix_ratio_final: 0.2
+  patch_mix_ratio_warmup_epochs: 50
+train:
+  batch_size_per_gpu: 32
+  OFFICIAL_EPOCH_LENGTH: 5000
+student:
+  arch: vit_base
+optim:
+  epochs: 400
+evaluation:
+  eval_period_iterations: 200000
